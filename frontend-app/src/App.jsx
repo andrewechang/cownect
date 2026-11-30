@@ -54,6 +54,17 @@ function formatTemperature(value) {
   return `${Number(value).toFixed(1)}°C`
 }
 
+// Position rounded to 5 decimals (about 1 m).
+function formatPosition(cow) {
+  if (cow.latitude == null || cow.longitude == null) {
+    return 'No GPS position yet'
+  }
+
+  return `${Number(cow.latitude).toFixed(5)}, ${Number(
+    cow.longitude
+  ).toFixed(5)}`
+}
+
 function App() {
   const {
     cows,
@@ -96,8 +107,11 @@ function App() {
 
   const totalCattle = cows.length
 
-  // No alert engine exists in the current backend.
-  const alertCount = 0
+  // Activity comes from the ML classifier; until it
+  // sends values, the activity fields stay hidden.
+  const showHistoryActivity = history.some(
+    (reading) => reading.activity
+  )
 
   function selectCow(cow) {
     setSelectedId(String(cow.collar_id))
@@ -146,7 +160,8 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [selectedId])
+    // Reload when the selected collar sends a new reading.
+  }, [selectedId, selectedCow?.created_at])
 
   return (
     <main className="app-shell">
@@ -175,24 +190,13 @@ function App() {
           <strong>{activeCount}</strong>
           <small>Transmitted within 10 minutes</small>
         </div>
-
-        <div className="summary-card">
-          <span>Alerts</span>
-          <strong>{alertCount}</strong>
-          <small>Alert rules not configured</small>
-        </div>
       </section>
 
       <section className="dashboard">
         {sidebarOpen && (
           <aside className="sidebar">
             <div className="sidebar-heading">
-              <div>
-                <h2>Collars</h2>
-                <small>
-                  {activeCount} active collars
-                </small>
-              </div>
+              <h2>Collars</h2>
 
               <button
                 className="close-button"
@@ -245,10 +249,11 @@ function App() {
                       )}
                     </span>
 
-                    <span>
-                      Activity:{' '}
-                      {cow.activity ?? 'Unknown'}
-                    </span>
+                    {cow.activity && (
+                      <span>
+                        Activity: {cow.activity}
+                      </span>
+                    )}
 
                     <span>
                       Last transmission:{' '}
@@ -322,17 +327,12 @@ function App() {
                   )}
                 </p>
 
-                <p>
-                  <strong>Board Temperature:</strong>{' '}
-                  {formatTemperature(
-                    selectedCow.board_temperature_c
-                  )}
-                </p>
-
-                <p>
-                  <strong>Activity:</strong>{' '}
-                  {selectedCow.activity ?? 'Unknown'}
-                </p>
+                {selectedCow.activity && (
+                  <p>
+                    <strong>Activity:</strong>{' '}
+                    {selectedCow.activity}
+                  </p>
+                )}
 
                 <p>
                   <strong>Last Transmission:</strong>{' '}
@@ -340,13 +340,8 @@ function App() {
                 </p>
 
                 <p>
-                  <strong>Latitude:</strong>{' '}
-                  {selectedCow.latitude ?? 'N/A'}
-                </p>
-
-                <p>
-                  <strong>Longitude:</strong>{' '}
-                  {selectedCow.longitude ?? 'N/A'}
+                  <strong>Location:</strong>{' '}
+                  {formatPosition(selectedCow)}
                 </p>
               </div>
 
@@ -375,9 +370,10 @@ function App() {
                         <thead>
                           <tr>
                             <th>Received</th>
-                            <th>Packet</th>
-                            <th>Cow °C</th>
-                            <th>Activity</th>
+                            <th>Cow temp.</th>
+                            {showHistoryActivity && (
+                              <th>Activity</th>
+                            )}
                             <th>Details</th>
                           </tr>
                         </thead>
@@ -392,17 +388,16 @@ function App() {
                               </td>
 
                               <td>
-                                {reading.packet_type ?? 'N/A'}
+                                {formatTemperature(
+                                  reading.cow_temperature_c
+                                )}
                               </td>
 
-                              <td>
-                                {reading.cow_temperature_c ??
-                                  'N/A'}
-                              </td>
-
-                              <td>
-                                {reading.activity ?? 'Unknown'}
-                              </td>
+                              {showHistoryActivity && (
+                                <td>
+                                  {reading.activity ?? '—'}
+                                </td>
+                              )}
 
                               <td>
                                 <button
@@ -411,7 +406,7 @@ function App() {
                                     setTelemetryReading(reading)
                                   }
                                 >
-                                  Telemetry
+                                  Details
                                 </button>
                               </td>
                             </tr>

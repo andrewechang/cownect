@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 
 import {
@@ -41,6 +41,31 @@ function FocusOnCow({ selectedCow }) {
   return null
 }
 
+// The first time collar positions are known, zoom the
+// map to show all of them.
+function FitToCows({ cows }) {
+  const map = useMap()
+  const done = useRef(false)
+
+  useEffect(() => {
+    if (done.current) return
+
+    const points = cows
+      .map((cow) => [Number(cow.latitude), Number(cow.longitude)])
+      .filter(([lat, lng]) =>
+        Number.isFinite(lat) && Number.isFinite(lng) &&
+        !(lat === 0 && lng === 0)
+      )
+
+    if (points.length === 0) return
+
+    done.current = true
+    map.fitBounds(points, { padding: [60, 60], maxZoom: 17 })
+  }, [map, cows])
+
+  return null
+}
+
 function MapClickHandler({ onClearSelection }) {
   useMapEvents({
     click: () => onClearSelection(),
@@ -50,31 +75,6 @@ function MapClickHandler({ onClearSelection }) {
 }
 
 function CollarMarker({ cow, onSelectCow, active }) {
-  const icon = useMemo(() => {
-    const color = active ? '#ef233c' : '#89928b'
-
-    return L.divIcon({
-      className: 'collar-marker',
-      html: `
-        <div class="collar-marker-content">
-          <span class="collar-marker-dot"
-            style="background:${color}">
-          </span>
-          <span class="collar-marker-label"></span>
-        </div>
-      `,
-      iconSize: [100, 46],
-      iconAnchor: [50, 12],
-    })
-  }, [active])
-
-  // Set label as text, rather than interpolating
-  // untrusted collar IDs into HTML.
-  useEffect(() => {
-    // Label is populated through the marker's
-    // accessible tooltip below.
-  }, [cow.collar_id])
-
   if (cow.latitude == null ||
       cow.longitude == null) return null
 
@@ -145,6 +145,8 @@ export default function CowMap({
         attribution="&copy; OpenStreetMap contributors"
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+
+      <FitToCows cows={cows} />
 
       <FocusOnCow selectedCow={selectedCow} />
 
