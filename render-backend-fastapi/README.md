@@ -1,7 +1,3 @@
-
-## `render-backend-fastapi/README.md`
-
-```markdown
 # CowNect FastAPI Backend
 
 This folder contains the CowNect backend API. <br>

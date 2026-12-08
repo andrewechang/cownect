@@ -1,7 +1,3 @@
-
-## `render-frontend-react/README.md`
-
-```markdown
 # CowNect React Frontend
 
 This folder contains the React web application for the CowNect cattle-monitoring dashboard. <br>

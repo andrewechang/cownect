@@ -1,6 +1,3 @@
-## `firmware-receiver/README.md`
-
-```markdown
 # CowNect LoRa Receiver Firmware
 
 This folder contains the firmware for the CowNect LoRa receiver. <br>
