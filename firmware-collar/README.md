@@ -1,6 +1,6 @@
 # CowNect Collar: Simple Firmware, Version 2
 
-ESP32-S3, ESP-IDF v5.5.5, plain C.
+Created for ESP32s3 using ESP-IDF v5.5.5, using a different version may cause some issues with certain aspects of the code not working. <br>
 
 ## What it does
 Every 60 s: sensor power on → record all sensors for 15 s → check the data and make a
@@ -48,5 +48,4 @@ I (..) capture:   gps:   15 fixes, 14 valid, bad sentences 0
 I (..) capture:   mic:   480000 samples (expected ~480000), ADC overflows 0, clipped 0 (0.000%)
 I (..) capture:   temps: board 15 values, cow 15 values (15 valid)
 ```
-(Example of what to expect, not a real measurement.) If the GPS sends nothing at all, the gps
-line ends with `<- NO GPS TEXT (wiring/power?)`.
+(Example of what to expect, not a real measurement.)

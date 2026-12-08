@@ -13,8 +13,16 @@ SERIAL_PORT = "/dev/ttyUSB0"
 # This must match the baud rate used by the Heltec receiver.
 BAUD_RATE = 115200
 
-# Replace this with your actual Render backend URL.
-API_URL = "https://cownect-api.onrender.com/api/v1/readings"
+
+# THIS MUST MATCH THE API_URL STRING IN THE .env FILE! THIS FILE WILL NOT WORK IF THE URL IS MISSING OR IS DIFFERENT.
+from dotenv import load_dotenv
+
+load_dotenv()
+
+API_URL = os.getenv(
+    "API_URL",
+    "http://localhost:8000/api/v1/readings",
+)
 
 
 def create_database_reading(telemetry):
