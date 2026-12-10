@@ -12,10 +12,10 @@ static int line_len;
 static uint8_t last_quality;      // from the latest GGA, attached to the next RMC fix
 static uint8_t last_satellites;
 static bool uart_open;
-static bool echo;                 // print every sentence (TEST 6 only)
-static int baud = GPS_BAUD;       // changed only by TEST 6's baud search
-static uint32_t rx_bytes;         // every byte since gps_start() (TEST 6 only)
-static int pin_rx = PIN_GPS_RX;   // changed only by TEST 6's swapped-pin try
+static bool echo;                 // print every sentence (subtest diagnostics)
+static int baud = GPS_BAUD;       // changed only by the subtest's baud search
+static uint32_t rx_bytes;         // every byte since gps_start() (subtest diagnostics)
+static int pin_rx = PIN_GPS_RX;   // changed only by the subtest's swapped-pin check
 static int pin_tx = PIN_GPS_TX;
 
 void gps_set_baud(int b) { baud = b; }
@@ -90,7 +90,7 @@ static void use_sentence(gps_data_t *g, uint32_t time_ms)
         gps_fix_t *fix = &g->fixes[g->count++];
         memset(fix, 0, sizeof(*fix));
         fix->time_ms = time_ms;
-        fix->valid = f[2][0] == 'A';
+        fix->valid = f[2][0] == 'A' || f[2][0] == 'D';
         if (fix->valid) {
             fix->lat_e7 = to_degrees_e7(f[3], f[4]);
             fix->lon_e7 = to_degrees_e7(f[5], f[6]);

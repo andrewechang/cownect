@@ -7,8 +7,8 @@
 // ================================================================ SETTINGS
 #define ACCEL_I2C_ADDR         0x18    // LIS2DW12 address on this PCB
 #define ACCEL_I2C_HZ           400000  // I2C clock
-#define ACCEL_RATE_HZ          50      // 25, 50, 100 or 200 Hz (baseline 50)
-#define ACCEL_RANGE_G          4       // 2, 4, 8 or 16 g       (baseline 4)
+#define ACCEL_RATE_HZ          50      // 25, 50, 100 or 200 Hz
+#define ACCEL_RANGE_G          4       // 2, 4, 8 or 16 g
 #define ACCEL_READ_EVERY_MS    100     // how often the FIFO is emptied
 // ================================================================
 

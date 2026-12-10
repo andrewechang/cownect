@@ -6,8 +6,7 @@
 #include "config.h"
 
 // ================================================================ SETTINGS
-// US915 single-channel profile, the same as the full firmware's test_profile.h.
-// They must match the receiver (Heltec gateway) exactly.
+// US915 single-channel profile. These must match the receiver (Heltec gateway) exactly.
 // 500 kHz: the bandwidth FCC Part 15.247 asks for on ONE fixed channel (no frequency hopping).
 // SF10 at 500 kHz reaches about as far as SF8 at 125 kHz; a 49-byte packet is ~144 ms on air.
 // Need more range? SF11 (~250 ms) or SF12 (~535 ms), and the gateway must change too.
@@ -18,7 +17,7 @@
 #define LORA_TX_POWER_DBM      22      // -9..22: +22 = module maximum, for range through the cow's body
 #define LORA_SYNC_WORD         0x1424  // private network (= sync word 0x12 on the gateway)
 #define LORA_PREAMBLE_LEN      8
-// --- Module hardware facts, from the Ra-01SH datasheet V1.1 (RA01SH.pdf, schematic p.11) ---
+// --- Module hardware facts, from the Ra-01SH datasheet ---
 #define LORA_USE_TCXO          0       // Ra-01SH: passive crystal Y1 on XTA/XTB, DIO3 not used for a TCXO
 #define LORA_TCXO_VOLTAGE      0x02    // not used (no TCXO)
 #define LORA_USE_DIO2_RF_SWITCH 1      // Ra-01SH: DIO2 drives the RF switch U2 (DIO2=1 TX, DIO2=0 RX)
@@ -48,10 +47,6 @@ bool lora_begin(void);
 
 // Sends one packet (1..255 bytes) and waits for "TX done" (max LORA_TX_TIMEOUT_MS).
 bool lora_transmit(const uint8_t *data, size_t len);
-
-// Listens for one packet for up to timeout_ms. Returns the number of bytes
-// copied into buf, or -1 on timeout or a damaged packet (CRC/header error).
-int lora_receive(uint8_t *buf, size_t max, uint32_t timeout_ms);
 
 // Puts the radio in standby and releases the SPI bus.
 void lora_end(void);

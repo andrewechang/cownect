@@ -1,13 +1,13 @@
-"""receiver.py - stands in for the Jetson: receives the collar's Wi-Fi uploads.
+"""wifi_receiver.py - ground-station server for the collar's Wi-Fi uploads (COMM_HYBRID).
 
-The collar (UPLOAD_TARGET = UPLOAD_TO_JETSON in main/wifi_upload.h) opens a plain
-TCP connection to JETSON_IP:JETSON_RAW_PORT, sends one upload, then closes:
+The collar opens a plain TCP connection to SERVER_IP:SERVER_PORT (main/wifi_upload.h),
+sends one upload, then closes:
     21-byte upload header  (magic "CNUP", version, device id, capture id, stream bytes)
     capture stream         (stream bytes long)
-TEST 9 only opens and closes the connection, so it arrives with 0 bytes.
+The subtest's TEST 9 only opens and closes the connection, so it arrives with 0 bytes.
 
-Run:   python receiver.py            (listens on port 5000)
-       python receiver.py 6000       (another port; must match JETSON_RAW_PORT)
+Run:   python wifi_receiver.py       (listens on port 5000)
+       python wifi_receiver.py 6000  (another port; must match SERVER_PORT)
 Stop:  Ctrl+C
 Every upload with data is saved to uploads/<date>_<time>_dev<id>_cap<id>.bin
 """
@@ -46,7 +46,7 @@ def receive_all(conn):
 
 def report(data):
     if not data:
-        print(f"[{now()}]   0 bytes: connection test only (TEST 9) - OK")
+        print(f"[{now()}]   0 bytes: connection check only (subtest TEST 9) - OK")
         return
     print(f"[{now()}]   received {len(data):,} bytes")
     if len(data) < HEADER.size:

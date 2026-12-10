@@ -1,4 +1,4 @@
-"""decode.py - prints what is inside one collar upload saved by receiver.py,
+"""decode.py - prints what is inside one collar upload saved by wifi_receiver.py,
 and optionally exports it to CSV (open in Excel) and WAV (play the microphone).
 
 Run:   python decode.py                     newest file in uploads/
@@ -18,7 +18,7 @@ Layout (main/data_format.c, all little-endian):
         2 GPS           24 bytes each
         3 board temp    20 bytes each
         4 cow temp      24 bytes each
-        5 microphone     2 bytes each: ADC value 0..4095 (0 samples in a no-mic Full LoRa recording)
+        5 microphone     2 bytes each: ADC value 0..4095
         (diagnostics section, empty)
 """
 import csv

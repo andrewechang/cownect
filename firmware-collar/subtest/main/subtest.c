@@ -1,12 +1,10 @@
-// test_mode.c - the bring-up tests listed in test_mode.h.
+// subtest.c - the bring-up tests listed in subtest.h.
 //
 // Every test is one function that runs for a few seconds, prints what it sees
-// and returns PASS, FAIL or SKIP. test_run() picks which ones to call:
-//   TEST_NUMBER = 1..9   -> that test again and again (pause TEST_REPEAT_MS)
+// and returns PASS, FAIL or SKIP. app_main() picks which ones to call:
+//   TEST_NUMBER = 1..9     -> that test again and again (pause TEST_REPEAT_MS)
 //   TEST_NUMBER = TEST_ALL -> tests 1..9 once each, then a PASS/FAIL list
-// The tests use the same drivers as the normal firmware (accel.c, gps.c, ...),
-// so a test that passes here means the normal cycle will work for that part.
-#include "test_mode.h"
+#include "subtest.h"
 #include <math.h>
 #include <string.h>
 #include "config.h"
@@ -26,13 +24,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-static const char *TAG = "test";
+static const char *TAG = "subtest";
 
 typedef enum { RESULT_PASS, RESULT_FAIL, RESULT_SKIP } result_t;
 static const char *const RESULT_TEXT[] = {"PASS", "FAIL", "SKIP"};
 
 static bool s_mic_buffer_ok;        // capture_init() got the PSRAM microphone buffer
 static uint32_t s_lora_packet_no;   // TEST 8: counts up so every packet is different
+static capture_t s_capture;         // buffer for the sensor readings of every test
 
 // ---------------------------------------------------------------- helpers
 // Switches the sensor power rail (PERIPH_EN). After switching on, waits
@@ -63,8 +62,8 @@ static float accel_to_g(int16_t raw)
     return (raw >> 2) * (ACCEL_MG_PER_DIGIT / 1000.0f);
 }
 
-// Short text for the reason of the last reset (power-on, watchdog, crash, ...). Also used by main.c.
-const char *reset_reason_text(esp_reset_reason_t r)
+// Short text for the reason of the last reset (power-on, watchdog, crash, ...).
+static const char *reset_reason_text(esp_reset_reason_t r)
 {
     switch (r) {
     case ESP_RST_POWERON:   return "power-on";
@@ -260,8 +259,8 @@ static const int GPS_BAUD_CANDIDATES[] = {GPS_BAUD, 115200, 38400, 57600, 19200,
 // Line check, before the UART opens: reads one pin for 1.1 s with the ESP32's weak
 // pull-up, then 1.1 s with its weak pull-down. A powered, connected GPS drives the
 // line itself (HIGH between sentences, toggling while it sends), so the pulls cannot move
-// it; a line nobody drives follows the pull. Both GPIO17 (GPS TXD) and GPIO18 (GPS RXD)
-// are checked, so a swapped or bridged TXD shows up as data on GPIO18.
+// it; a line nobody drives follows the pull. Both GPS pins (PIN_GPS_RX, PIN_GPS_TX) are
+// checked, so a swapped or bridged TXD shows up as data on the TX pin.
 typedef struct { uint32_t high, low, edges; } line_sample_t;
 
 static line_sample_t sample_line(int pin, gpio_pull_mode_t pull)
@@ -436,11 +435,9 @@ static result_t test_8_lora_tx(capture_t *c)
 
 // ---------------------------------------------------------------- TEST 9
 // Wi-Fi: connects to the network, prints the IP address and signal strength,
-// then checks the upload target without sending data (UPLOAD_TARGET in wifi_upload.h):
-//   Jetson  -> opens and closes a TCP connection
-//   website -> HTTPS handshake with certificate check (the API key is not checked)
+// then opens and closes a TCP connection to the ground-station server (no data sent).
 // SKIP = the wifi_upload.h values are not set yet.
-// PASS = Wi-Fi connected and the target answered.
+// PASS = Wi-Fi connected and the server accepted the connection.
 static result_t test_9_wifi(capture_t *c)
 {
     if (!wifi_config_ready()) return RESULT_SKIP;  // prints which setting is missing
@@ -465,7 +462,7 @@ static const test_entry_t TESTS[] = {
     {test_6_gps,      "GPS"},
     {test_7_lora_spi, "LoRa SPI wiring"},
     {test_8_lora_tx,  "LoRa transmit"},
-    {test_9_wifi,     "Wi-Fi + upload target"},
+    {test_9_wifi,     "Wi-Fi + server"},
 };
 #define TEST_COUNT (int)(sizeof(TESTS) / sizeof(TESTS[0]))
 
@@ -480,13 +477,19 @@ static result_t run_one(capture_t *c, int n)
     return r;
 }
 
-// See test_mode.h.
-//  1. reserves the PSRAM microphone buffer and switches the sensor rail on
-//  2. TEST_ALL: runs tests 1..9 once, prints a PASS/FAIL list, then just waits
-//     one test: runs it forever, with TEST_REPEAT_MS (TEST 8: TEST_LORA_TX_EVERY_MS) between runs
-void test_run(capture_t *c)
+// Sets up the power-rail and PROG-switch pins, reserves the PSRAM microphone buffer and
+// switches the sensor rail on. Then:
+//   TEST_ALL: runs tests 1..9 once, prints a PASS/FAIL list, then just waits
+//   one test: runs it forever, with TEST_REPEAT_MS (TEST 8: TEST_LORA_TX_EVERY_MS) between runs
+void app_main(void)
 {
-    ESP_LOGW(TAG, "TEST MODE (TEST_NUMBER in test_mode.h) - the normal collar cycle is NOT running");
+    gpio_config_t out = { .pin_bit_mask = 1ULL << PIN_PERIPH_EN, .mode = GPIO_MODE_OUTPUT };
+    gpio_config_t in = { .pin_bit_mask = 1ULL << PIN_MODE_SW, .mode = GPIO_MODE_INPUT };
+    gpio_config(&out);
+    gpio_config(&in);
+    capture_t *c = &s_capture;
+
+    ESP_LOGW(TAG, "CowNect collar SUBTEST firmware (TEST_NUMBER in subtest.h) - the normal collar cycle is NOT running");
     s_mic_buffer_ok = capture_init(c);
     rail(true);
 

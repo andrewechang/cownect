@@ -15,8 +15,7 @@ typedef struct {
 } capture_t;
 
 // ---------------------------------------------------------------- problem flags
-// Sent in the raw data header (see data_format.c). Bits 0-10 are the same as the
-// full firmware; bit 11 (MIC_CLIPPED) is new in this version.
+// Sent in the raw data header (see data_format.c).
 enum {
     CAP_ACCEL_OK        = 1u << 0,   // accelerometer produced samples
     CAP_GPS_UART_OK     = 1u << 1,   // GPS text is arriving (wiring/power OK)
@@ -42,7 +41,7 @@ typedef struct {
     uint32_t flags;                  // SUM_* bits below
 } summary_t;
 
-// Sent in the 49-byte LoRa telemetry. Bits 0-8 as in the full firmware; bit 9 is new.
+// Sent in the 49-byte LoRa telemetry.
 enum {
     SUM_SOMETHING_LOST = 1u << 0, SUM_ACCEL_ERROR = 1u << 1, SUM_GPS_NO_FIX = 1u << 2,
     SUM_MIC_ERROR = 1u << 3, SUM_BOARD_TEMP_ERROR = 1u << 4, SUM_COW_TEMP_ERROR = 1u << 5,
@@ -50,7 +49,7 @@ enum {
     SUM_MIC_CLIPPED = 1u << 9,
 };
 
-// Reserves the microphone buffer (call once after boot). False if there is no PSRAM.
+// Reserves the microphone buffer (call once after boot). False if no buffer could be reserved.
 bool capture_init(capture_t *c);
 
 // Records all sensors together for CAPTURE_MS and prints a report. The sensor rail must be on.

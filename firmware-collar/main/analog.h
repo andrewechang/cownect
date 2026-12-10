@@ -9,9 +9,9 @@
 #include "config.h"
 
 // ================================================================ SETTINGS
-#define MIC_SAMPLE_RATE_HZ     32000   // microphone rate (baseline 32000, max 41000)
-#define TEMP_EVERY_MS          1000    // one temperature value every ... ms (baseline 1000)
-#define ADC_ATTEN_SETTING      ADC_ATTEN_DB_12   // input range ~0-3.1 V (provisional)
+#define MIC_SAMPLE_RATE_HZ     32000   // microphone rate (max 41000)
+#define TEMP_EVERY_MS          1000    // one temperature value every ... ms
+#define ADC_ATTEN_SETTING      ADC_ATTEN_DB_12   // input range ~0-3.1 V
 
 // Microphone clipping: a sample at the very bottom or top of the ADC range means the
 // signal was too loud and was cut off.
@@ -39,7 +39,7 @@
 #define MIC_FALLBACK_SAMPLES   (MIC_SAMPLE_RATE_HZ * 2)
 
 // Why a temperature value is (in)valid. Same codes as the capture stream status byte
-// (firmware-collar/docs/protocols.md); codes this version never produces are left out.
+// (data_format.h).
 typedef enum {
     TEMP_OK              = 0,
     TEMP_CAL_UNAVAILABLE = 2,  // no ADC calibration -> no millivolts

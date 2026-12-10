@@ -1,8 +1,6 @@
-// data_format.h - the byte formats sent to the gateway and the Jetson.
+// data_format.h - the byte formats sent to the LoRa receiver and the ground-station server.
 //
-// Every number is written byte by byte, little-endian, so any computer can decode
-// it. The layouts match the full firmware (firmware-collar/docs/protocols.md);
-// this version only adds the MIC_CLIPPED flag bits (see capture.h).
+// Every number is written byte by byte, little-endian, so any computer can decode it.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -35,7 +33,7 @@ size_t build_telemetry(const capture_t *c, const summary_t *s, uint8_t *out);
 #define FEATURES_MAX_BYTES    (FEATURES_HEADER_BYTES + FEATURE_MAX_BLOCKS * FEATURES_BLOCK_BYTES + FEATURE_MAX_SECONDS)
 size_t build_features(const capture_t *c, const summary_t *s, const features_t *f, uint8_t *out);
 
-// Raw recording ("capture stream v1", COMM_HYBRID Wi-Fi upload). To avoid a second 1 MB
+// Raw recording ("capture stream", COMM_HYBRID Wi-Fi upload). To avoid a second 1 MB
 // copy it is made of:
 //   head = 68-byte header + accel, GPS, temperature sections + microphone section header
 //   mic  = the microphone samples, straight from the capture buffer

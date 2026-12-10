@@ -17,11 +17,8 @@ static spi_device_handle_t s_spi;
 
 // IRQ flags (datasheet table 13-29)
 #define IRQ_TX_DONE     0x0001
-#define IRQ_RX_DONE     0x0002
-#define IRQ_HEADER_ERR  0x0020
-#define IRQ_CRC_ERR     0x0040
 #define IRQ_TIMEOUT     0x0200
-#define IRQ_ALL         (IRQ_TX_DONE | IRQ_RX_DONE | IRQ_HEADER_ERR | IRQ_CRC_ERR | IRQ_TIMEOUT)
+#define IRQ_ALL         (IRQ_TX_DONE | IRQ_TIMEOUT)
 
 // ---------------------------------------------------------------- low level
 // Waits until the radio's BUSY pin goes low (ready for a command).
@@ -126,7 +123,7 @@ static bool reset_radio(void)
     return wait_busy(100);
 }
 
-// Checks every TODO setting in lora.h and the antenna flag (see lora.h).
+// Checks every setting in lora.h and the antenna flag (see lora.h).
 bool lora_config_ready(void)
 {
     const char *missing = NULL;
@@ -179,7 +176,7 @@ static bool set_packet_params(uint8_t payload_len)
     uint8_t p[6] = {
         LORA_PREAMBLE_LEN >> 8, LORA_PREAMBLE_LEN & 0xFF,
         0x00,                       // explicit header
-        payload_len,                // TX: exact length, RX: maximum length
+        payload_len,                // exact length of the packet to send
         0x01,                       // CRC on
         0x00,                       // standard IQ
     };
@@ -226,7 +223,7 @@ static bool configure(void)
     uint8_t sync[2] = {LORA_SYNC_WORD >> 8, LORA_SYNC_WORD & 0xFF};
     ok &= write_register(0x0740, sync, 2);                     // LoRa sync word
 
-    // All interrupts we use on DIO1: TxDone, RxDone, HeaderErr, CrcErr, Timeout
+    // Interrupts used on DIO1: TxDone, Timeout
     p[0] = IRQ_ALL >> 8; p[1] = IRQ_ALL & 0xFF; p[2] = IRQ_ALL >> 8; p[3] = IRQ_ALL & 0xFF;
     p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 0;
     ok &= cmd(0x08, p, 8);                                     // SetDioIrqParams
@@ -307,30 +304,6 @@ bool lora_transmit(const uint8_t *data, size_t len)
     return true;                                               // radio returns to standby by itself
 }
 
-// Starts receiving (SetRx 0x82) with a radio timeout, waits for RX-done,
-// then asks where the packet is (GetRxBufferStatus 0x13) and reads it (ReadBuffer 0x1E).
-int lora_receive(uint8_t *buf, size_t max, uint32_t timeout_ms)
-{
-    uint32_t units = timeout_ms * 64;                          // radio timeout unit = 15.625 us
-    uint8_t rx[3] = {units >> 16, units >> 8, units};
-    clear_irq();
-    if (!set_packet_params(LORA_MAX_PACKET) || !cmd(0x82, rx, 3)) return -1;   // SetRx
-    uint16_t irq = wait_irq(timeout_ms + 50);                  // small margin over the radio timeout
-    clear_irq();
-    if (!(irq & IRQ_RX_DONE) || (irq & (IRQ_CRC_ERR | IRQ_HEADER_ERR))) {
-        standby();
-        return -1;                                             // timeout or damaged packet
-    }
-    uint8_t q[4] = {0x13, 0, 0, 0}, r[4] = {0};                // GetRxBufferStatus
-    if (!transfer(q, r, 4)) return -1;
-    uint8_t len = r[2], start = r[3];
-    if (len > max) len = (uint8_t)max;
-    uint8_t tx[3 + LORA_MAX_PACKET] = {0x1E, start, 0}, data[3 + LORA_MAX_PACKET];   // ReadBuffer
-    if (!transfer(tx, data, 3 + len)) return -1;
-    memcpy(buf, &data[3], len);
-    return len;
-}
-
 // Standby + release SPI. Safe to call if lora_begin() failed.
 void lora_end(void)
 {
@@ -339,7 +312,7 @@ void lora_end(void)
     bus_stop();
 }
 
-// One packet in one call (used for the telemetry in HYBRID mode).
+// Sends one packet in one call: lora_begin() + lora_transmit() + lora_end().
 bool lora_send(const uint8_t *data, size_t len)
 {
     if (!lora_begin()) return false;

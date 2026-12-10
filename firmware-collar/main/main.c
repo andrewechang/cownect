@@ -1,8 +1,8 @@
-// main.c - CowNect collar, simple firmware version 2.
+// main.c - CowNect collar firmware: the normal operating cycle.
 //
-// Every CYCLE_MS (60 s):
+// Every CYCLE_MS:
 //   1. sensor power on
-//   2. record all sensors for CAPTURE_MS (15 s)          capture.c
+//   2. record all sensors for CAPTURE_MS                 capture.c
 //   3. check the data and make a summary                 capture.c
 //   4. send:  COMM_LORA_FULL -> one packet of values over LoRa   features.c + lora.c
 //             COMM_HYBRID    -> summary over LoRa                lora.c
@@ -21,12 +21,12 @@
 #include "features.h"
 #include "lora.h"
 #include "wifi_upload.h"
-#include "test_mode.h"
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_psram.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 #include "sdkconfig.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -48,6 +48,23 @@ RTC_DATA_ATTR static uint32_t gps_wait_max_ms;           // > 0: wait for a GPS 
 RTC_DATA_ATTR static uint32_t cycles_without_fix;        // cycles in a row with no GPS fix
 
 static capture_t capture;
+
+// Short text for the reason of the last reset (power-on, watchdog, crash, ...).
+static const char *reset_reason_text(esp_reset_reason_t r)
+{
+    switch (r) {
+    case ESP_RST_POWERON:   return "power-on";
+    case ESP_RST_SW:        return "software restart";
+    case ESP_RST_PANIC:     return "CRASH (panic)";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:       return "WATCHDOG";
+    case ESP_RST_DEEPSLEEP: return "wake from deep sleep";
+    case ESP_RST_BROWNOUT:  return "BROWNOUT (supply voltage dropped)";
+    case ESP_RST_USB:       return "USB reset";
+    default:                return "other";
+    }
+}
 
 // Sensor power on/off. After switching on, waits for the sensors to be ready.
 static void sensor_power(bool on)
@@ -190,7 +207,7 @@ static void run_cycle(int64_t cycle_start)
 //   first power-up only -> reset the counters, check the LoRa wiring, then wait for the first
 //                          GPS fix before the first cycle (GPS_FIRST_FIX_MAX_MS, config.h)
 //   PROG switch LOW     -> stay idle so the board can be flashed
-//   otherwise           -> run a cycle, then deep sleep (or wait, in bench mode)
+//   otherwise           -> run a cycle, then deep sleep (or wait, if DEBUG_NO_DEEP_SLEEP is 1)
 void app_main(void)
 {
     int64_t cycle_start = esp_timer_get_time();
@@ -207,14 +224,11 @@ void app_main(void)
              (unsigned)(esp_psram_is_initialized() ? esp_psram_get_size() / 1024 : 0),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
 
-    // Bring-up tests instead of the normal cycle (TEST_NUMBER in test_mode.h; 0 = off).
-    if (TEST_NUMBER != 0) test_run(&capture);   // never returns
-
     if (rtc_magic != 0xC0C0CAFE) {                  // first power-up, not a wake from sleep
         rtc_magic = 0xC0C0CAFE;
         next_capture_id = 1;
         last_cycle_overrun = false;
-        ESP_LOGI(TAG, "CowNect simple firmware v2, device %u", (unsigned)DEVICE_ID);
+        ESP_LOGI(TAG, "CowNect collar firmware, device %u", (unsigned)DEVICE_ID);
         sensor_power(true);
         lora_spi_check();                           // wiring check only, no transmission
         sensor_power(false);

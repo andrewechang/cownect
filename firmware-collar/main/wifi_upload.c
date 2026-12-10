@@ -1,16 +1,13 @@
-// wifi_upload.c - Wi-Fi station + one upload per capture (Jetson TCP or website HTTPS).
+// wifi_upload.c - Wi-Fi station + one TCP upload per capture to the ground-station server.
 #include "wifi_upload.h"
 #include <stdlib.h>
 #include <string.h>
 #include "config.h"
 #include "capture.h"
 #include "data_format.h"
-#include "esp_crt_bundle.h"
 #include "esp_event.h"
-#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_tls.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -23,19 +20,13 @@ static const char *TAG = "wifi";
 static EventGroupHandle_t s_events;
 static bool s_initialized;
 
-// Checks SSID, the chosen target's settings and both timeouts (see wifi_upload.h).
+// Checks SSID, server address and both timeouts (see wifi_upload.h).
 bool wifi_config_ready(void)
 {
     const char *missing = NULL;
     if (strlen(WIFI_SSID) == 0) missing = "WIFI_SSID";
-#if UPLOAD_TARGET == UPLOAD_TO_WEB
-    else if (strlen(WEB_UPLOAD_URL) == 0) missing = "WEB_UPLOAD_URL";
-    else if (strlen(WEB_API_KEY_HEADER) == 0) missing = "WEB_API_KEY_HEADER";
-    else if (strlen(WEB_API_KEY) == 0) missing = "WEB_API_KEY";
-#else
-    else if (strlen(JETSON_IP) == 0) missing = "JETSON_IP";
-    else if (JETSON_RAW_PORT == 0) missing = "JETSON_RAW_PORT";
-#endif
+    else if (strlen(SERVER_IP) == 0) missing = "SERVER_IP";
+    else if (SERVER_PORT == 0) missing = "SERVER_PORT";
     else if (WIFI_CONNECT_TIMEOUT_MS == 0) missing = "WIFI_CONNECT_TIMEOUT_MS";
     else if (TCP_SEND_TIMEOUT_MS == 0) missing = "TCP_SEND_TIMEOUT_MS";
     if (missing) {
@@ -80,19 +71,28 @@ static bool wifi_init_once(void)
     return true;
 }
 
-// Writes len bytes to the open connection `ctx`. False on error or timeout.
-typedef bool (*writer_t)(void *ctx, const void *data, size_t len);
-
 // Bytes in one upload: the 21-byte upload header + the capture stream (incl. its tail).
 static uint32_t upload_size(const capture_t *c)
 {
     return UPLOAD_HEADER_BYTES + stream_size(c);
 }
 
-// Builds the upload and passes it to `write`, in order: the 21-byte upload header,
-// the stream head, the microphone samples straight from PSRAM, and the 12-byte tail.
-// Both targets get exactly these bytes.
-static bool write_capture(const capture_t *c, writer_t write, void *ctx)
+// Keeps calling send() on the socket until all len bytes are out.
+static bool tcp_write(int sock, const void *data, size_t len)
+{
+    const uint8_t *p = data;
+    while (len > 0) {
+        int n = send(sock, p, len, 0);
+        if (n <= 0) return false;
+        p += n;
+        len -= (size_t)n;
+    }
+    return true;
+}
+
+// Sends the upload in order: the 21-byte upload header, the stream head, the
+// microphone samples straight from PSRAM, and the 12-byte tail.
+static bool write_capture(const capture_t *c, int sock)
 {
     uint8_t *head = malloc(STREAM_HEAD_MAX);
     if (!head) {
@@ -105,40 +105,26 @@ static bool write_capture(const capture_t *c, writer_t write, void *ctx)
     size_t tail_len = build_stream_tail(tail);
     // The ESP32 is little-endian, so the uint16 microphone buffer already has the
     // byte order of the stream format and can be sent as it is.
-    bool ok = write(ctx, hdr, hdr_len) && write(ctx, head, head_len) &&
-              write(ctx, c->analog.mic, c->analog.mic_count * sizeof(uint16_t)) && write(ctx, tail, tail_len);
+    bool ok = tcp_write(sock, hdr, hdr_len) && tcp_write(sock, head, head_len) &&
+              tcp_write(sock, c->analog.mic, c->analog.mic_count * sizeof(uint16_t)) &&
+              tcp_write(sock, tail, tail_len);
     free(head);
     return ok;
 }
 
-// ---------------------------------------------------------------- Jetson (plain TCP)
-// Keeps calling send() on the socket *ctx until all len bytes are out.
-static bool tcp_write(void *ctx, const void *data, size_t len)
-{
-    int sock = *(int *)ctx;
-    const uint8_t *p = data;
-    while (len > 0) {
-        int n = send(sock, p, len, 0);
-        if (n <= 0) return false;
-        p += n;
-        len -= (size_t)n;
-    }
-    return true;
-}
-
-// Opens a TCP connection to JETSON_IP:JETSON_RAW_PORT with the send timeout set.
-// Returns the socket, or -1 (and logs) if the Jetson does not accept the connection.
-static int open_jetson_socket(void)
+// Opens a TCP connection to SERVER_IP:SERVER_PORT with the send timeout set.
+// Returns the socket, or -1 (and logs) if the server does not accept the connection.
+static int open_server_socket(void)
 {
     int sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (sock < 0) return -1;
     struct timeval tv = { .tv_sec = TCP_SEND_TIMEOUT_MS / 1000, .tv_usec = (TCP_SEND_TIMEOUT_MS % 1000) * 1000 };
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
-    struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons(JETSON_RAW_PORT) };
-    inet_pton(AF_INET, JETSON_IP, &addr.sin_addr);
+    struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons(SERVER_PORT) };
+    inet_pton(AF_INET, SERVER_IP, &addr.sin_addr);
     if (connect(sock, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
-        ESP_LOGE(TAG, "cannot connect to %s:%d", JETSON_IP, JETSON_RAW_PORT);
+        ESP_LOGE(TAG, "cannot connect to %s:%d", SERVER_IP, SERVER_PORT);
         close(sock);
         return -1;
     }
@@ -147,7 +133,7 @@ static int open_jetson_socket(void)
 
 // send() only hands the bytes to the TCP stack; switching Wi-Fi off right after it
 // drops whatever is still in flight (the end of the upload). So: half-close (FIN after
-// the last byte), then wait until the Jetson closes its side, which it does only after
+// the last byte), then wait until the server closes its side, which it does only after
 // reading everything. True = delivered; false = timeout or error.
 static bool wait_until_delivered(int sock)
 {
@@ -156,98 +142,25 @@ static bool wait_until_delivered(int sock)
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     char buf[16];
     int n;
-    while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) {}   // the Jetson sends nothing; just wait
+    while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) {}   // the server sends nothing; just wait
     return n == 0;
 }
 
-// Opens a TCP connection to the Jetson, sends the upload, waits until it has all
+// Opens a TCP connection to the server, sends the upload, waits until it has all
 // arrived and closes the connection.
-static bool send_to_jetson(const capture_t *c)
+static bool send_to_server(const capture_t *c)
 {
-    int sock = open_jetson_socket();
+    int sock = open_server_socket();
     if (sock < 0) return false;
-    bool ok = write_capture(c, tcp_write, &sock);
+    bool ok = write_capture(c, sock);
     if (ok && !wait_until_delivered(sock)) {
-        ESP_LOGE(TAG, "the Jetson did not confirm the end of the upload (connection lost?)");
+        ESP_LOGE(TAG, "the server did not confirm the end of the upload (connection lost?)");
         ok = false;
     }
-    if (ok) ESP_LOGI(TAG, "uploaded capture %u to the Jetson: %u bytes", (unsigned)c->capture_id,
+    if (ok) ESP_LOGI(TAG, "uploaded capture %u to the server: %u bytes", (unsigned)c->capture_id,
                      (unsigned)upload_size(c));
     else ESP_LOGE(TAG, "upload interrupted");
     close(sock);
-    return ok;
-}
-
-// ---------------------------------------------------------------- website (HTTPS)
-// Keeps calling esp_http_client_write() on the client `ctx` until all len bytes are out.
-static bool https_write(void *ctx, const void *data, size_t len)
-{
-    const char *p = data;
-    while (len > 0) {
-        int n = esp_http_client_write((esp_http_client_handle_t)ctx, p, (int)len);
-        if (n <= 0) return false;
-        p += n;
-        len -= (size_t)n;
-    }
-    return true;
-}
-
-// POSTs the upload to WEB_UPLOAD_URL with the API key header and checks the reply:
-// 2xx = stored. On any other reply, logs the status and the start of the website's answer.
-static bool send_to_web(const capture_t *c)
-{
-    esp_http_client_config_t cfg = {
-        .url = WEB_UPLOAD_URL, .method = HTTP_METHOD_POST, .timeout_ms = TCP_SEND_TIMEOUT_MS,
-        .crt_bundle_attach = esp_crt_bundle_attach,          // check the certificate against trusted CAs
-    };
-    esp_http_client_handle_t client = esp_http_client_init(&cfg);
-    if (!client) {
-        ESP_LOGE(TAG, "HTTPS client could not be created");
-        return false;
-    }
-    esp_http_client_set_header(client, "Content-Type", "application/octet-stream");
-    esp_http_client_set_header(client, WEB_API_KEY_HEADER, WEB_API_KEY);
-
-    bool ok = false;
-    esp_err_t err = esp_http_client_open(client, (int)upload_size(c));   // connect + handshake + headers
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "cannot connect to %s: %s", WEB_UPLOAD_URL, esp_err_to_name(err));
-    } else if (!write_capture(c, https_write, client)) {
-        ESP_LOGE(TAG, "upload interrupted");
-    } else {
-        esp_http_client_fetch_headers(client);
-        int status = esp_http_client_get_status_code(client);
-        ok = status >= 200 && status < 300;
-        if (ok) {
-            ESP_LOGI(TAG, "uploaded capture %u to the website: %u bytes, HTTP %d", (unsigned)c->capture_id,
-                     (unsigned)upload_size(c), status);
-        } else {
-            char reply[128] = {0};
-            int n = esp_http_client_read(client, reply, sizeof(reply) - 1);
-            ESP_LOGE(TAG, "website did not accept the upload: HTTP %d %s", status, n > 0 ? reply : "");
-            if (status == 401 || status == 403) ESP_LOGE(TAG, "-> check WEB_API_KEY and WEB_API_KEY_HEADER");
-            if (status == 413) ESP_LOGE(TAG, "-> the website's upload size limit is below %u bytes",
-                                        (unsigned)upload_size(c));
-        }
-    }
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
-    return ok;
-}
-
-// Looks up the website, opens a connection and completes the HTTPS handshake
-// (certificate checked), then closes it. Nothing is sent, so the API key is not checked.
-static bool web_handshake(void)
-{
-    esp_tls_cfg_t cfg = { .crt_bundle_attach = esp_crt_bundle_attach, .timeout_ms = TCP_SEND_TIMEOUT_MS };
-    esp_tls_t *tls = esp_tls_init();
-    if (!tls) return false;
-    bool ok = esp_tls_conn_http_new_sync(WEB_UPLOAD_URL, &cfg, tls) == 1;
-    if (ok) ESP_LOGI(TAG, "website %s: HTTPS handshake OK, certificate trusted (nothing sent, API key not checked)",
-                     WEB_UPLOAD_URL);
-    else ESP_LOGE(TAG, "cannot reach %s over HTTPS: name lookup, connection or certificate failed (see esp-tls lines)",
-                  WEB_UPLOAD_URL);
-    esp_tls_conn_destroy(tls);
     return ok;
 }
 
@@ -277,17 +190,17 @@ static void wifi_off(void)
     esp_wifi_stop();
 }
 
-// See wifi_upload.h: wifi_connect() -> send to the chosen target -> wifi_off().
+// See wifi_upload.h: wifi_connect() -> send to the server -> wifi_off().
 bool wifi_upload_capture(const capture_t *c)
 {
     if (!wifi_config_ready()) return false;
-    bool ok = wifi_connect() && (UPLOAD_TARGET == UPLOAD_TO_WEB ? send_to_web(c) : send_to_jetson(c));
+    bool ok = wifi_connect() && send_to_server(c);
     wifi_off();
     return ok;
 }
 
-// See wifi_upload.h: wifi_connect() -> log IP and signal -> check the target
-// without sending anything -> wifi_off().
+// See wifi_upload.h: wifi_connect() -> log IP and signal -> open and close a TCP
+// connection to the server without sending anything -> wifi_off().
 bool wifi_test_connection(void)
 {
     bool ok = false;
@@ -298,15 +211,11 @@ bool wifi_test_connection(void)
         esp_wifi_sta_get_ap_info(&ap);
         ESP_LOGI(TAG, "connected to \"%s\": IP " IPSTR ", signal %d dBm, channel %d",
                  WIFI_SSID, IP2STR(&ip.ip), ap.rssi, ap.primary);
-        if (UPLOAD_TARGET == UPLOAD_TO_WEB) {
-            ok = web_handshake();
-        } else {
-            int sock = open_jetson_socket();
-            if (sock >= 0) {
-                ESP_LOGI(TAG, "Jetson %s:%d accepted the TCP connection (nothing sent)", JETSON_IP, JETSON_RAW_PORT);
-                close(sock);
-                ok = true;
-            }
+        int sock = open_server_socket();
+        if (sock >= 0) {
+            ESP_LOGI(TAG, "server %s:%d accepted the TCP connection (nothing sent)", SERVER_IP, SERVER_PORT);
+            close(sock);
+            ok = true;
         }
     }
     wifi_off();

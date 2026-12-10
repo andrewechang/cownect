@@ -18,6 +18,8 @@
 
 // ================================================================ SETTINGS
 #define FEATURE_BLOCK_MS       3000    // block length: 15 s recording = 5 blocks
+// CAPTURE_MS should be a multiple of FEATURE_BLOCK_MS; otherwise the last block also
+// takes the leftover samples and is longer than the others.
 // Microphone bands (Hz). Chewing / rumination is mostly LOW, calls (moo) LOW + MID,
 // rubbing / scraping and wind noise mostly HIGH.
 #define FEATURE_BAND_LOW_HZ    50,  400

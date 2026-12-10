@@ -3,15 +3,15 @@
 // Each sensor/module keeps its own settings at the top of its .h file:
 //   accel.h, gps.h, analog.h, features.h, lora.h, wifi_upload.h
 //
-// "TODO" values are not known yet. They stay "not set" on purpose: the part that
-// needs them is skipped with a log message instead of running on a guess.
+// A setting left empty ("" or 0) is "not set": the part that needs it is skipped
+// with a log message instead of running on a guess.
 #pragma once
 
 // ---------------------------------------------------------------- identity
 #define DEVICE_ID              1u      // development default, one number per collar
 
 // ---------------------------------------------------------------- cycle timing
-#define CYCLE_MS               60000   // one full cycle: wake, record, send, sleep
+#define CYCLE_MS               120000  // one full cycle: wake, record, send, sleep
 #define CAPTURE_MS             15000   // how long the sensors record
 #define RAIL_STABILIZE_MS      3000    // wait after switching the sensor power on: the mic amplifier bias needs ~3 s to settle
 
@@ -30,7 +30,8 @@
 #define DEBUG_NO_DEEP_SLEEP    0
 
 // ---------------------------------------------------------------- how the data is sent
-// COMM_HYBRID    : 49-byte summary over LoRa + full recording over Wi-Fi (Jetson or website, wifi_upload.h)
+// COMM_HYBRID    : 49-byte summary over LoRa + full recording over Wi-Fi to the ground-station
+//                  server (wifi_upload.h)
 // COMM_LORA_FULL : LoRa only. ONE packet per cycle with values worked out on the collar
 //                  (features.h): 157 bytes, ~0.4 s on air. The raw recording is not sent.
 #define COMM_HYBRID            1

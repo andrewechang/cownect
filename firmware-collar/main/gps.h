@@ -1,4 +1,4 @@
-// gps.h - ATGM336H GPS (UART, NMEA text). Keeps its own data in gps_data_t.
+// gps.h - GPS module (UART, standard NMEA text). Keeps its own data in gps_data_t.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -6,7 +6,7 @@
 
 // ================================================================ SETTINGS
 #define GPS_UART_PORT          1       // UART0 is the debug port
-#define GPS_BAUD               9600    // ATGM336H default
+#define GPS_BAUD               9600    // module default
 // The module sends one position per second by default (changing that needs a
 // module command, not implemented).
 #define GPS_FIXES_PER_SECOND   1
@@ -16,7 +16,7 @@
 
 typedef struct {
     uint32_t time_ms;          // time since the capture started
-    bool valid;                // RMC status 'A' = the receiver has a position
+    bool valid;                // RMC status 'A' (valid) or 'D' (differential) = the receiver has a position
     int32_t lat_e7, lon_e7;    // degrees x 10,000,000
     float speed_mps;
     float course_deg;
@@ -40,15 +40,15 @@ void gps_read(gps_data_t *g, uint32_t time_ms);
 // Closes the UART.
 void gps_stop(void);
 
-// Bring-up help (test_mode.c): true = print every complete NMEA sentence as it arrives.
+// Diagnostics (subtest): true = print every complete NMEA sentence as it arrives.
 void gps_set_echo(bool on);
 
-// Bring-up help (TEST 6): baud rate used by the next gps_start() (default GPS_BAUD).
+// Diagnostics (subtest): baud rate used by the next gps_start() (default GPS_BAUD).
 void gps_set_baud(int baud);
 int gps_get_baud(void);
 
-// Bring-up help (TEST 6): bytes received since the last gps_start(), valid or not.
+// Diagnostics (subtest): bytes received since the last gps_start(), valid or not.
 uint32_t gps_get_rx_bytes(void);
 
-// Bring-up help (TEST 6): UART pins used by the next gps_start() (default PIN_GPS_RX / PIN_GPS_TX).
+// Diagnostics (subtest): UART pins used by the next gps_start() (default PIN_GPS_RX / PIN_GPS_TX).
 void gps_set_pins(int rx, int tx);
