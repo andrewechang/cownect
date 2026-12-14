@@ -10,7 +10,7 @@ The original case was printed using PETG because of its durability, impact resis
 This STL file contains the removable cover for the CowNect enclosure. <br>
 The cover is designed to secure the PCB and battery inside the main case while still allowing the enclosure to be opened for maintenance or hardware changes. <br>
 
-### 'final_report_fall_2026.pdf'
+### `final_report_fall_2026.pdf`
 This PDF file contains the final project report for the CowNect group working on this project during the fall semester of 2026. <br>
 
 ### `PCB-Schematic.pdf`
